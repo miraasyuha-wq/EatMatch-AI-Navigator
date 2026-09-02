@@ -1,3 +1,4 @@
+import re
 from math import radians, sin, cos, sqrt, atan2
 
 import pandas as pd
@@ -124,3 +125,87 @@ def build_tfidf_matrix(restaurant_df):
     )
 
     return restaurant_df, tfidf, tfidf_matrix
+
+
+def calculate_craving_similarity(
+    craving,
+    tfidf,
+    tfidf_matrix
+):
+    """
+    Calculate cosine similarity between
+    user craving and restaurant descriptions.
+    """
+    user_vector = tfidf.transform(
+        [craving]
+    )
+
+    similarity_scores = cosine_similarity(
+        user_vector,
+        tfidf_matrix
+    ).flatten()
+
+    return similarity_scores
+
+
+def craving_to_features(
+    craving,
+    craving_rules,
+    features,
+    halal=False,
+    vegetarian=False,
+    vegan=False
+):
+    """
+    Convert craving keywords into the numerical
+    preference features required by Random Forest.
+    """
+    preference = {
+        "price_level": 3,
+        "spicy_level": 3,
+        "sweet_level": 3,
+        "sour_level": 3,
+        "savory_level": 3,
+        "bitter_level": 3,
+        "crispy": 0,
+        "creamy": 0,
+        "cheesy": 0,
+        "soupy": 0,
+        "soft": 0,
+        "crunchy": 0,
+        "healthy": 0,
+        "comfort_food": 0,
+        "quick_meal": 0,
+        "halal": int(halal),
+        "vegetarian": int(vegetarian),
+        "vegan": int(vegan)
+    }
+
+    craving_lower = craving.lower()
+    matched_keywords = []
+
+    for _, rule in craving_rules.iterrows():
+        keyword = str(
+            rule["keyword"]
+        ).lower()
+
+        attribute = rule["attribute"]
+        target_value = rule["target_value"]
+
+        pattern = (
+            r"\b"
+            + re.escape(keyword)
+            + r"\b"
+        )
+
+        if re.search(pattern, craving_lower):
+            if attribute in preference:
+                preference[attribute] = target_value
+                matched_keywords.append(keyword)
+
+    input_df = pd.DataFrame(
+        [preference],
+        columns=features
+    )
+
+    return input_df, matched_keywords
