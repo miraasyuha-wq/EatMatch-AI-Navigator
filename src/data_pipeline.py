@@ -38,35 +38,45 @@ def prepare_features_and_target(df, features, target_column):
 def split_dataset(
     X,
     y,
-    test_size=0.20,
+    test_size=0.15,
+    validation_size=0.15,
     random_state=42
 ):
     """
-    Perform stratified train-test split.
+    Perform stratified train-validation-test split.
     """
-    return train_test_split(
+
+    # First split:
+    # 70% training
+    # 30% temporary data
+    X_train, X_temp, y_train, y_temp = train_test_split(
         X,
         y,
-        test_size=test_size,
+        test_size=(test_size + validation_size),
         random_state=random_state,
         stratify=y
     )
 
+    # Split temporary data equally into
+    # validation and test sets
+    relative_test_size = (
+        test_size
+        / (test_size + validation_size)
+    )
 
-def validate_required_columns(df, required_columns):
-    """
-    Check that all required columns exist in the dataset.
-    """
-    missing_columns = [
-        column
-        for column in required_columns
-        if column not in df.columns
-    ]
+    X_val, X_test, y_val, y_test = train_test_split(
+        X_temp,
+        y_temp,
+        test_size=relative_test_size,
+        random_state=random_state,
+        stratify=y_temp
+    )
 
-    if missing_columns:
-        raise ValueError(
-            f"Missing required columns: {missing_columns}"
-        )
-
-    print("Required column validation passed!")
-    return True
+    return (
+        X_train,
+        X_val,
+        X_test,
+        y_train,
+        y_val,
+        y_test
+    )
