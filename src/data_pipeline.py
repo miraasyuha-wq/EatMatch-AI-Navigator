@@ -25,7 +25,30 @@ def sanity_check(df, target_column):
     print(df[target_column].value_counts())
 
 
-def prepare_features_and_target(df, features, target_column):
+def validate_required_columns(df, required_columns):
+    """
+    Check that all required columns exist in the dataset.
+    """
+    missing_columns = [
+        column
+        for column in required_columns
+        if column not in df.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            f"Missing required columns: {missing_columns}"
+        )
+
+    print("Required column validation passed!")
+    return True
+
+
+def prepare_features_and_target(
+    df,
+    features,
+    target_column
+):
     """
     Separate input features X and target y.
     """
@@ -44,24 +67,41 @@ def split_dataset(
 ):
     """
     Perform stratified train-validation-test split.
+
+    Default split:
+    - 70% training
+    - 15% validation
+    - 15% testing
     """
 
+    # -----------------------------------------
     # First split:
     # 70% training
     # 30% temporary data
+    # -----------------------------------------
+
     X_train, X_temp, y_train, y_temp = train_test_split(
         X,
         y,
-        test_size=(test_size + validation_size),
+        test_size=(
+            test_size
+            + validation_size
+        ),
         random_state=random_state,
         stratify=y
     )
 
-    # Split temporary data equally into
+    # -----------------------------------------
+    # Split temporary data into
     # validation and test sets
+    # -----------------------------------------
+
     relative_test_size = (
         test_size
-        / (test_size + validation_size)
+        / (
+            test_size
+            + validation_size
+        )
     )
 
     X_val, X_test, y_val, y_test = train_test_split(
