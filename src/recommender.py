@@ -7,6 +7,10 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 
+# =========================================================
+# HAVERSINE DISTANCE
+# =========================================================
+
 def haversine_distance(lat1, lon1, lat2, lon2):
     """
     Calculate geographical distance between
@@ -37,6 +41,10 @@ def haversine_distance(lat1, lon1, lat2, lon2):
     return earth_radius * c
 
 
+# =========================================================
+# RESTAURANT DESCRIPTION
+# =========================================================
+
 def create_description(row):
     """
     Convert restaurant attributes into
@@ -44,12 +52,14 @@ def create_description(row):
     """
     words = []
 
+    # Cuisine
     if (
         pd.notna(row["cuisine"])
         and row["cuisine"] != "Other/Unspecified"
     ):
         words.append(str(row["cuisine"]))
 
+    # Taste
     if row["spicy_level"] >= 4:
         words.append("spicy")
 
@@ -65,6 +75,7 @@ def create_description(row):
     if row["bitter_level"] >= 4:
         words.append("bitter")
 
+    # Texture
     if row["crispy"] == 1:
         words.append("crispy")
 
@@ -83,6 +94,7 @@ def create_description(row):
     if row["crunchy"] == 1:
         words.append("crunchy")
 
+    # Lifestyle / mood
     if row["healthy"] == 1:
         words.append("healthy")
 
@@ -92,6 +104,7 @@ def create_description(row):
     if row["quick_meal"] == 1:
         words.append("quick meal")
 
+    # Dietary
     if row["halal"] == 1:
         words.append("halal")
 
@@ -103,6 +116,10 @@ def create_description(row):
 
     return " ".join(words)
 
+
+# =========================================================
+# TF-IDF
+# =========================================================
 
 def build_tfidf_matrix(restaurant_df):
     """
@@ -127,6 +144,10 @@ def build_tfidf_matrix(restaurant_df):
     return restaurant_df, tfidf, tfidf_matrix
 
 
+# =========================================================
+# COSINE SIMILARITY
+# =========================================================
+
 def calculate_craving_similarity(
     craving,
     tfidf,
@@ -148,6 +169,10 @@ def calculate_craving_similarity(
     return similarity_scores
 
 
+# =========================================================
+# CRAVING TEXT -> RANDOM FOREST FEATURES
+# =========================================================
+
 def craving_to_features(
     craving,
     craving_rules,
@@ -160,6 +185,7 @@ def craving_to_features(
     Convert craving keywords into the numerical
     preference features required by Random Forest.
     """
+
     preference = {
         "price_level": 3,
         "spicy_level": 3,
@@ -182,9 +208,11 @@ def craving_to_features(
     }
 
     craving_lower = craving.lower()
+
     matched_keywords = []
 
     for _, rule in craving_rules.iterrows():
+
         keyword = str(
             rule["keyword"]
         ).lower()
@@ -198,7 +226,10 @@ def craving_to_features(
             + r"\b"
         )
 
-        if re.search(pattern, craving_lower):
+        if re.search(
+            pattern,
+            craving_lower
+        ):
             if attribute in preference:
                 preference[attribute] = target_value
                 matched_keywords.append(keyword)
@@ -209,3 +240,262 @@ def craving_to_features(
     )
 
     return input_df, matched_keywords
+
+
+# =========================================================
+# FOOD CATEGORY MAPPING
+# =========================================================
+
+FOOD_CATEGORY_MAP = {
+    # Cafe & Desserts
+    "Cafe": "Cafe & Desserts",
+    "Bakery": "Cafe & Desserts",
+    "Dessert": "Cafe & Desserts",
+    "Sandwich": "Cafe & Desserts",
+
+    # East Asian
+    "Chinese": "East Asian",
+    "Japanese": "East Asian",
+    "Korean": "East Asian",
+
+    # South Asian
+    "Indian": "South Asian",
+    "Pakistani": "South Asian",
+
+    # Southeast Asian
+    "Thai": "Southeast Asian",
+    "Malaysian": "Southeast Asian",
+    "Indonesian": "Southeast Asian",
+    "Vietnamese": "Southeast Asian",
+
+    # Western & European
+    "Western": "Western & European",
+    "Italian": "Western & European",
+    "Mexican": "Western & European"
+}
+
+
+# =========================================================
+# FINAL AI EATMATCH RECOMMENDATION
+# =========================================================
+
+def recommend_eatmatch_ai(
+    craving,
+    selected_location,
+    restaurant_df,
+    model,
+    craving_rules,
+    features,
+    locations,
+    tfidf,
+    tfidf_matrix,
+    max_distance=10,
+    min_rating=4.0,
+    halal_required=False,
+    vegetarian_required=False,
+    vegan_required=False,
+    preferred_cuisine="Any",
+    similarity_weight=0.45,
+    rf_weight=0.25,
+    rating_weight=0.20,
+    distance_weight=0.10
+):
+    """
+    Generate the Top 5 AI-enhanced
+    EatMatch restaurant recommendations.
+    """
+
+    # -----------------------------------------------------
+    # 1. Convert craving into Random Forest features
+    # -----------------------------------------------------
+
+    user_features, matched_keywords = craving_to_features(
+        craving,
+        craving_rules,
+        features,
+        halal=halal_required,
+        vegetarian=vegetarian_required,
+        vegan=vegan_required
+    )
+
+    # -----------------------------------------------------
+    # 2. Random Forest category probabilities
+    # -----------------------------------------------------
+
+    rf_probabilities = model.predict_proba(
+        user_features
+    )[0]
+
+    category_probability_dict = dict(
+        zip(
+            model.classes_,
+            rf_probabilities
+        )
+    )
+
+    predicted_category = max(
+        category_probability_dict,
+        key=category_probability_dict.get
+    )
+
+    # -----------------------------------------------------
+    # 3. TF-IDF cosine similarity
+    # -----------------------------------------------------
+
+    similarity_scores = calculate_craving_similarity(
+        craving,
+        tfidf,
+        tfidf_matrix
+    )
+
+    # -----------------------------------------------------
+    # 4. Copy restaurant data
+    # -----------------------------------------------------
+
+    results = restaurant_df.copy()
+
+    results["similarity_score"] = (
+        similarity_scores
+    )
+
+    # -----------------------------------------------------
+    # 5. Map cuisine to broad food category
+    # -----------------------------------------------------
+
+    results["food_category"] = (
+        results["cuisine"]
+        .map(FOOD_CATEGORY_MAP)
+    )
+
+    # -----------------------------------------------------
+    # 6. Random Forest category score
+    # -----------------------------------------------------
+
+    results["rf_category_score"] = (
+        results["food_category"]
+        .map(category_probability_dict)
+        .fillna(0)
+    )
+
+    # -----------------------------------------------------
+    # 7. Get user coordinates
+    # -----------------------------------------------------
+
+    user_latitude, user_longitude = (
+        locations[selected_location]
+    )
+
+    # -----------------------------------------------------
+    # 8. Calculate Haversine distance
+    # -----------------------------------------------------
+
+    results["distance_km"] = results.apply(
+        lambda row: haversine_distance(
+            user_latitude,
+            user_longitude,
+            row["latitude"],
+            row["longitude"]
+        ),
+        axis=1
+    )
+
+    # -----------------------------------------------------
+    # 9. Distance and rating filters
+    # -----------------------------------------------------
+
+    results = results[
+        (results["distance_km"] <= max_distance)
+        & (results["rating"] >= min_rating)
+    ].copy()
+
+    # -----------------------------------------------------
+    # 10. Dietary hard filters
+    # -----------------------------------------------------
+
+    if halal_required:
+        results = results[
+            results["halal"] == 1
+        ]
+
+    if vegetarian_required:
+        results = results[
+            results["vegetarian"] == 1
+        ]
+
+    if vegan_required:
+        results = results[
+            results["vegan"] == 1
+        ]
+
+    # -----------------------------------------------------
+    # 11. Cuisine hard filter
+    # -----------------------------------------------------
+
+    if preferred_cuisine != "Any":
+        results = results[
+            results["cuisine"] == preferred_cuisine
+        ]
+
+    # -----------------------------------------------------
+    # 12. Stop if no restaurant matches
+    # -----------------------------------------------------
+
+    if results.empty:
+        return (
+            results,
+            predicted_category,
+            matched_keywords
+        )
+
+    # -----------------------------------------------------
+    # 13. Normalize rating
+    # -----------------------------------------------------
+
+    results["rating_score"] = (
+        results["rating"] / 5
+    )
+
+    # -----------------------------------------------------
+    # 14. Distance score
+    # -----------------------------------------------------
+
+    results["distance_score"] = (
+        1
+        - (
+            results["distance_km"]
+            / max_distance
+        )
+    ).clip(0, 1)
+
+    # -----------------------------------------------------
+    # 15. Final AI-enhanced EatMatch score
+    # -----------------------------------------------------
+
+    results["eatmatch_score"] = (
+        results["similarity_score"]
+        * similarity_weight
+
+        + results["rf_category_score"]
+        * rf_weight
+
+        + results["rating_score"]
+        * rating_weight
+
+        + results["distance_score"]
+        * distance_weight
+    )
+
+    # -----------------------------------------------------
+    # 16. Top 5 recommendations
+    # -----------------------------------------------------
+
+    top5 = results.sort_values(
+        by="eatmatch_score",
+        ascending=False
+    ).head(5)
+
+    return (
+        top5,
+        predicted_category,
+        matched_keywords
+    )
