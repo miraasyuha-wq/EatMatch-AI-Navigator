@@ -58,7 +58,9 @@ N_ESTIMATORS = 100
 
 RANDOM_STATE = 42
 
-TEST_SIZE = 0.20
+TRAIN_SIZE = 0.70
+VALIDATION_SIZE = 0.15
+TEST_SIZE = 0.15
 
 
 # =========================
