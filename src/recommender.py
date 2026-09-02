@@ -367,6 +367,12 @@ def recommend_eatmatch_ai(
         .map(FOOD_CATEGORY_MAP)
     )
 
+# Keep only restaurants that can be mapped
+# to the five Random Forest food categories
+    results = results[
+    results["food_category"].notna()
+    ].copy()
+
     # -----------------------------------------------------
     # 6. Random Forest category score
     # -----------------------------------------------------
